@@ -153,6 +153,10 @@ COMPANY_MATCH_TERM_GROUPS = {
         "power distribution", ("dystrybucj", "energi"),
     ],
     "Transformatory": ["transformator"],
+    # Robotics (added 2026-12-06): "robot" is a stem covering Robotik, robotique, robotica,
+    # robotics, Roboter/Industrieroboter, Robotersysteme... — verified live: ~815 companies,
+    # incl. some noise (lawn-mower robot retail, drone services, companies in liquidation).
+    "Robotyka / Robotics": ["robot", "cobot"],
 }
 
 # Flat union of the groups above, kept for Python-side re-confirmation (filters.py's
@@ -258,6 +262,8 @@ ACTIVITY_CATEGORY_MAP = {
     "trafostation": "Rozdzielnice / Switchgear", "sf6": "Rozdzielnice / Switchgear",
     # Transformatory
     "transformator": "Transformatory",
+    # Robotyka / Robotics
+    "robot": "Robotyka / Robotics", "cobot": "Robotyka / Robotics",
     # Wyłączniki / rozłączniki
     "leistungsschalter": "Wyłączniki / rozłączniki", "circuit breaker": "Wyłączniki / rozłączniki",
     "trennschalter": "Wyłączniki / rozłączniki", "disconnector": "Wyłączniki / rozłączniki",
@@ -340,6 +346,7 @@ MANUFACTURING_TERMS = [
 # specific, concrete signal of what the company actually does.
 ACTIVITY_CATEGORY_PRIORITY = [
     "Rozdzielnice / Switchgear", "Transformatory", "Wyłączniki / rozłączniki", "SN/WN ogólne",
+    "Robotyka / Robotics",
     "Obróbka mechaniczna / produkcja precyzyjna",
     "Odlewy / komponenty", "Wyposażenie morskie / stoczniowe", "Maszyny przemysłowe",
     "Elektrotechnika / energetyka ogólna",

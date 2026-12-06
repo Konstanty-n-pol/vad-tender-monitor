@@ -40,6 +40,7 @@ CATEGORY_EN = {
     "Uszczelnienia": "Seals / gaskets",
     "Łożyska": "Bearings",
     "Starlink / łączność satelitarna": "Starlink / satellite comms",
+    "Robotyka / Robotics": "Robotics",
 }
 
 # Fixed phrases inside stored `reason` strings, longest first so compound phrases win.
