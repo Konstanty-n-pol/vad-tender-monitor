@@ -89,6 +89,23 @@ from filters import (
 ENDPOINT = "https://lindas.admin.ch/query"
 TIMEOUT = 150  # the full-register regex scan is genuinely slow, see module docstring
 
+# Company names flagged as being in liquidation in the commercial register — Swiss practice is
+# to append the status to the registered name: "X AG in Liquidation", "X SA en liquidation",
+# "X SA in liquidazione", abbreviated "in Liq." / "i.L.", sometimes in parentheses. Such
+# companies are winding down and aren't useful leads, so fetch() drops them. Deliberately
+# anchored on the "in/en" prefix or the end of the name so a company whose *business* is
+# liquidations (e.g. "Liquidationen Müller GmbH") isn't caught.
+LIQUIDATION_NAME_RE = re.compile(
+    r"\b(?:in|en)\s+liq(?:uidation|uidazione)?\b\.?"   # in/en Liquidation, in liquidazione, in Liq.
+    r"|\bliquida(?:tion|zione)\s*\)?\s*$"              # trailing "... Liquidation" / "liquidazione"
+    r"|\si\.\s?L\.\s*\)?\s*$",                         # trailing German abbreviation "i.L."
+    re.IGNORECASE,
+)
+
+
+def is_in_liquidation(*names: str) -> bool:
+    return any(LIQUIDATION_NAME_RE.search(n or "") for n in names)
+
 _QUERY_TEMPLATE = """
 PREFIX schema: <http://schema.org/>
 PREFIX admin: <https://schema.ld.admin.ch/>
@@ -176,7 +193,11 @@ def fetch() -> list:
                 entry["place"] = b.get("municipality", {}).get("value", "") or b.get("locality", {}).get("value", "")
 
     today = date.today().isoformat()
+    skipped_liquidation = 0
     for uri, entry in by_company.items():
+        if is_in_liquidation(*entry["names"]):
+            skipped_liquidation += 1
+            continue
         name = entry["names"][0]
         description = " ".join(entry["descriptions"])
         matched = match_company_purpose(*entry["names"], description)
@@ -214,6 +235,7 @@ def fetch() -> list:
             commodity_tier=classify_commodity_tier(all_matched),
             activity_category=classify_activity_category(all_matched),
         ))
+    print(f"[zefix] skipped {skipped_liquidation} company(ies) in liquidation")
     return records
 
 
