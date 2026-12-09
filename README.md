@@ -46,6 +46,37 @@ Rejestr w tym źródle nie ma daty rejestracji ani statusu „wykreślona”. Dl
 `last_seen` i `removed_on` (ustawiane tylko po kompletnym przebiegu wszystkich 26 kantonów)
 pochodzą z naszych własnych przebiegów.
 
+## Osoby w firmach CH (SHAB)
+
+`company_people.py` pobiera publikacje rejestru handlowego z Dziennika Urzędowego Handlu
+(SHAB/FOSC, `www.shab.ch/api/v1`, bez logowania; historia od grudnia 2018). Wyciąga z nich
+członków zarządu, dyrektorów, wspólników, prokurentów i rewidentów i zapisuje je do tej samej
+bazy `data/ch_companies.sqlite3`:
+
+- `people_events` przechowuje każdą zmianę (dodanie albo odejście osoby);
+- widok `company_people_current` pokazuje osoby, które są obecnie wpisane do danej firmy.
+
+```bash
+.venv/bin/python company_people.py update                      # nowe publikacje od ostatniego razu
+.venv/bin/python company_people.py search schaltanlag --canton AG   # historia firm z wyszukiwania
+.venv/bin/python company_people.py company CHE-106.055.075     # historia jednej firmy
+.venv/bin/python company_people.py show CHE-106.055.075
+.venv/bin/python company_people.py person "Müller Hans"        # w jakich firmach jest ta osoba
+.venv/bin/python company_people.py llm                         # publikacje prozą (GE, VD, NE, ...)
+```
+
+Kantony niemiecko- i włoskojęzyczne zapisują osoby w stałych listach („Eingetragene
+Personen…”, „Persone iscritte…”). `people_parser.py` czyta je regułami i ustala nazwisko,
+imiona, pochodzenie, miejsce zamieszkania, funkcję i podpis w ok. 98–99% wpisów (sprawdzone na
+1500 publikacjach). Kantony francuskojęzyczne (GE, VD, NE, FR, część VS i JU) piszą zwykłą
+prozą. Takie publikacje czeka polecenie `llm`, które odczytuje je przez Claude (Message
+Batches API) i wymaga `ANTHROPIC_API_KEY` w `.env`.
+
+Ograniczenia:
+
+- Firmy, które nie miały żadnej zmiany osób od grudnia 2018, nie będą miały w bazie nikogo.
+- Tempo to ok. 26 publikacji na sekundę. Tydzień to ok. 10 tys. publikacji, czyli ok. 7 minut.
+
 ## Uruchomienie lokalne
 
 ```bash
