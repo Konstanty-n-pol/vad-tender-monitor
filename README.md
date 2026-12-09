@@ -182,3 +182,16 @@ Wygeneruj "hasło aplikacji" na https://myaccount.google.com/apppasswords i uży
   `ALL_KEYWORDS`) — do dostrojenia, jeśli okaże się zbyt wąskie lub zbyt szerokie.
 - Brak jeszcze faktycznego tygodnia produkcyjnego działania — pipeline przetestowany ręcznie
   z realnymi zapytaniami do SIMAP/TED/Zefix, ale nie uruchamiany jeszcze w GitHub Actions.
+
+## Shortlist i zbieranie danych o wybranych firmach
+
+1. Na stronie `/search` zaznacz ptaszkiem firmy, które Cię interesują.
+2. Otwórz **Shortlist** (prawy górny róg) i kliknij **Collect data for N new**.
+3. Dla każdej wybranej firmy skrypt zbiera:
+   - strona WWW, e-maile, telefony (za darmo; Tavily tylko jako zapas),
+   - zarząd z SHAB (za darmo),
+   - newsy / wzmianki w sieci (Tavily, 1 wyszukiwanie),
+   - krótki profil: co robi, produkty, klienci, sygnały sprzedażowe (Claude Haiku, 1 zapytanie).
+4. Każda firma jest sprawdzana tylko raz, więc nie płacisz drugi raz. Wszystko jest w Excelu: `Download Excel`.
+
+Z Terminala: `python company_enrich.py list`, `python company_enrich.py run`, `python company_enrich.py run --refresh` (ponownie wszystko, płatne).

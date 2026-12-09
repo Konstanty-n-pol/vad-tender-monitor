@@ -38,7 +38,8 @@ people as (
 )
 select h.name, 'CHE-' || substr(h.uid,4,3) || '.' || substr(h.uid,7,3) || '.' || substr(h.uid,10,3) as uid,
        h.legal_form, h.street, h.postal_code, h.locality, h.canton,
-       k.website, k.emails, k.phones, pp.people, h.purpose
+       k.website, k.emails, k.phones, pp.people, h.purpose,
+       exists(select 1 from shortlist s where s.uid = h.uid) as picked
 from hits h left join company_contacts k on k.uid = h.uid left join people pp on pp.uid = h.uid
 order by (k.website is null), h.canton, h.name
 """
@@ -63,6 +64,8 @@ td.p{color:#4b5565;max-width:420px}.muted{color:#8a93a3}
 th.s{cursor:pointer;user-select:none}th.s:after{content:" \\2195";color:#8a93a3;font-weight:400}
 tr.f th{background:#fff;padding:4px}tr.f input{width:100%;box-sizing:border-box;font-size:13px;padding:5px 6px;border:1px solid #c5cad3;border-radius:4px}
 #shown{font-weight:600}
+header a.sl{float:right;color:#fff;font-size:15px}
+input.pick{transform:scale(1.25);margin-right:6px}
 """
 
 # Column filters + click-to-sort, all in the browser: no new search needed.
@@ -79,6 +82,14 @@ function apply(){
   document.getElementById('shown').textContent = n;
 }
 inputs.forEach(i => i.addEventListener('input', apply));
+// tick box = add to / remove from the shortlist (saved at once)
+document.querySelectorAll('input.pick').forEach(cb => cb.addEventListener('change', async () => {
+  const r = await fetch('/shortlist/toggle', {method:'POST',
+    headers:{'content-type':'application/x-www-form-urlencoded'},
+    body:'uid='+cb.dataset.uid+'&on='+(cb.checked?1:0)});
+  if (!r.ok) { cb.checked = !cb.checked; alert('Could not save'); return; }
+  document.getElementById('picked').textContent = (await r.json()).count;
+}));
 tbl.querySelectorAll('th.s').forEach((th,i) => th.addEventListener('click', () => {
   const dir = th._d = -(th._d || -1);
   rows.sort((a,b) => (a._t[i] || '\\uffff').localeCompare(b._t[i] || '\\uffff') * dir).forEach(r => body.appendChild(r));
@@ -105,11 +116,11 @@ def _e(x):
     return html.escape(str(x)) if x not in (None, "") else ""
 
 
-def _page(phrase, canton, contact, query, note, rows, total_more):
+def _page(phrase, canton, contact, query, note, rows, total_more, picked=0):
     opts = "".join(f'<option value="{c}"{" selected" if c == canton else ""}>{c}</option>'
                    for c in CANTONS)
     out = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Swiss company search</title>
-<style>{STYLE}</style></head><body><header>Swiss company search</header><main>
+<style>{STYLE}</style></head><body><header>Swiss company search <a class="sl" href="/shortlist">Shortlist (<span id="picked">{picked}</span>)</a></header><main>
 <form method="get" action="/search">
 <input type="text" name="q" value="{_e(phrase)}" placeholder="e.g. ship spare parts, robotics distributor, medium voltage switchgear" autofocus>
 <select name="canton"><option value="">All cantons</option>{opts}</select>
@@ -134,7 +145,7 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
             heads = ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
                      "Purpose"]
             out.append(f'<p class="info"><span id="shown">{len(rows)}</span> of {len(rows)} shown. '
-                       'Type in the boxes under the headers to filter each column (several '
+                       'Tick the box next to a company to put it on your <a href="/shortlist">shortlist</a>; extra data is collected only for those. Type in the boxes under the headers to filter each column (several '
                        'words = all must appear, <code>-word</code> = without it); click a '
                        'header to sort.</p>')
             out.append('<table id="res"><thead><tr>'
@@ -144,11 +155,13 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
                                  for c in heads)
                        + "</tr></thead><tbody>")
             for r in rows:
-                (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose) = r
+                (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose, picked) = r
+                raw = uid.replace('-', '').replace('.', '')
                 link = f'<a href="{_e(web)}" target="_blank">{_e(re.sub(r"^https?://(www\\.)?", "", web))}</a>' if web else '<span class="muted">-</span>'
                 short = (purpose or "")[:260] + ("…" if purpose and len(purpose) > 260 else "")
                 out.append(
-                    f"<tr><td><b>{_e(name)}</b><br><span class='muted'>{_e(uid)}</span></td>"
+                    f"<tr><td><label title='add to shortlist'><input type='checkbox' class='pick' "
+                    f"data-uid='{raw}'{' checked' if picked else ''}> </label><b>{_e(name)}</b><br><span class='muted'>{_e(uid)}</span></td>"
                     f"<td>{_e(pc)} {_e(town)}</td><td>{_e(cant)}</td><td>{link}</td>"
                     f"<td>{_e((emails or '').replace(' | ', ', '))}</td>"
                     f"<td>{_e((phones or '').replace(' | ', ', '))}</td>"
@@ -165,11 +178,14 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
 
 async def search_page(datasette, request):
     phrase, canton, contact = _params(request)
+    picked = (await datasette.get_database(DB).execute(
+        "select count(*) from shortlist")).first()[0]
     if not phrase:
-        return Response.html(_page("", canton, contact, "", "", [], False))
+        return Response.html(_page("", canton, contact, "", "", [], False, picked))
     query, note, rows = await _run(datasette, phrase, canton, contact, SHOW_ROWS + 1)
     more = len(rows) > SHOW_ROWS
-    return Response.html(_page(phrase, canton, contact, query, note, rows[:SHOW_ROWS], more))
+    return Response.html(_page(phrase, canton, contact, query, note, rows[:SHOW_ROWS], more,
+                               picked))
 
 
 async def search_xlsx(datasette, request):
@@ -184,7 +200,7 @@ async def search_xlsx(datasette, request):
     for c in ws[1]:
         c.font = Font(bold=True)
     for r in rows:
-        ws.append([x if x is not None else "" for x in r])
+        ws.append([x if x is not None else "" for x in r[:len(COLUMNS)]])
     for col, width in zip("ABCDEFGHIJKL", [40, 17, 22, 28, 10, 20, 8, 32, 40, 22, 60, 90]):
         ws.column_dimensions[col].width = width
     ws.freeze_panes = "A2"

@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import company_contacts
+import company_enrich
 import company_people
 from company_register import DB_PATH
 
@@ -48,6 +49,7 @@ def main():
         sys.exit(f"{DB_PATH} not found: run `python company_register.py update` first")
 
     company_contacts.connect().close()           # make sure all tables exist
+    company_enrich.connect().close()             # shortlist, news, profiles
     conn = company_people.connect()
     conn.executescript(VIEWS)
     conn.commit()
