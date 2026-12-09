@@ -16,7 +16,7 @@ import query_translate
 
 DB = "ch_companies"
 MAX_ROWS = 5000   # rows in the Excel file
-SHOW_ROWS = 300   # rows shown on the page
+SHOW_ROWS = 1000  # rows shown on the page (filtered/sorted in the browser)
 CANTONS = ["AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE", "NW",
            "OW", "SG", "SH", "SO", "SZ", "TG", "TI", "UR", "VD", "VS", "ZG", "ZH"]
 
@@ -60,7 +60,30 @@ th{background:#eef1f5;text-align:left;padding:8px;position:sticky;top:0}
 td{padding:7px 8px;border-top:1px solid #e6e8ec;vertical-align:top}
 td.p{color:#4b5565;max-width:420px}.muted{color:#8a93a3}
 .examples a{margin-right:12px}
+th.s{cursor:pointer;user-select:none}th.s:after{content:" \\2195";color:#8a93a3;font-weight:400}
+tr.f th{background:#fff;padding:4px}tr.f input{width:100%;box-sizing:border-box;font-size:13px;padding:5px 6px;border:1px solid #c5cad3;border-radius:4px}
+#shown{font-weight:600}
 """
+
+# Column filters + click-to-sort, all in the browser: no new search needed.
+SCRIPT = """<script>
+const norm = s => s.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+const tbl = document.getElementById('res'), body = tbl.tBodies[0];
+const rows = Array.from(body.rows), inputs = Array.from(tbl.querySelectorAll('tr.f input'));
+rows.forEach(r => r._t = Array.from(r.cells).map(c => norm(c.innerText)));
+function apply(){
+  const f = inputs.map(i => norm(i.value.trim()).split(/\\s+/).filter(Boolean));
+  let n = 0;
+  rows.forEach(r => { const ok = f.every((words,i) => words.every(w => w.startsWith('-') && w.length>1 ? !r._t[i].includes(w.slice(1)) : r._t[i].includes(w)));
+    r.style.display = ok ? '' : 'none'; if (ok) n++; });
+  document.getElementById('shown').textContent = n;
+}
+inputs.forEach(i => i.addEventListener('input', apply));
+tbl.querySelectorAll('th.s').forEach((th,i) => th.addEventListener('click', () => {
+  const dir = th._d = -(th._d || -1);
+  rows.sort((a,b) => (a._t[i] || '\\uffff').localeCompare(b._t[i] || '\\uffff') * dir).forEach(r => body.appendChild(r));
+}));
+</script>"""
 
 
 def _params(request):
@@ -106,9 +129,18 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
                    f'Download Excel</a> &nbsp; Searched for: <code>{_e(query)}</code> '
                    f'<span class="muted">({_e(note)})</span></p>')
         if rows:
-            out.append("<table><tr>" + "".join(f"<th>{c}</th>" for c in
-                       ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
-                        "Purpose"]) + "</tr>")
+            heads = ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
+                     "Purpose"]
+            out.append(f'<p class="info"><span id="shown">{len(rows)}</span> of {len(rows)} shown. '
+                       'Type in the boxes under the headers to filter each column (several '
+                       'words = all must appear, <code>-word</code> = without it); click a '
+                       'header to sort.</p>')
+            out.append('<table id="res"><thead><tr>'
+                       + "".join(f'<th class="s">{c}</th>' for c in heads)
+                       + '</tr><tr class="f">'
+                       + "".join(f'<th><input type="search" placeholder="filter {c.lower()}"></th>'
+                                 for c in heads)
+                       + "</tr></thead><tbody>")
             for r in rows:
                 (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose) = r
                 link = f'<a href="{_e(web)}" target="_blank">{_e(re.sub(r"^https?://(www\\.)?", "", web))}</a>' if web else '<span class="muted">-</span>'
@@ -119,7 +151,7 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
                     f"<td>{_e((emails or '').replace(' | ', ', '))}</td>"
                     f"<td>{_e((phones or '').replace(' | ', ', '))}</td>"
                     f"<td>{_e((people or '')[:300])}</td><td class='p'>{_e(short)}</td></tr>")
-            out.append("</table>")
+            out.append("</tbody></table>" + SCRIPT)
             if total_more:
                 out.append(f'<p class="info">Showing the first {SHOW_ROWS}. The Excel file '
                            f'has up to {MAX_ROWS}. Add words or pick a canton to narrow down.</p>')
