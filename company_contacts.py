@@ -103,6 +103,11 @@ def _name_tokens(name: str) -> list:
 
 def candidate_domains(names: list) -> list:
     out = []
+    # Swiss domains usually spell umlauts as ae/oe/ue ("bürge" -> buerge.ch), sometimes drop
+    # them ("burge.ch"): try both
+    names = [v for n in names
+             for v in dict.fromkeys([n.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+                                     .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue"), n])]
     for name in names:
         t = _name_tokens(name)
         if not t:
