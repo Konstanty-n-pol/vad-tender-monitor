@@ -82,7 +82,9 @@ Ograniczenia:
 `company_contacts.py` dla każdej firmy zgaduje domenę z nazwy (np. `beltech.ch`) i sprawdza,
 czy strona naprawdę należy do tej firmy. Strona musi zawierać numer UID firmy albo nazwę razem
 z adresem. Ze strony głównej i z Impressum/Kontakt odczytuje e-maile i telefony (bez faksów) i
-zapisuje je w tabeli `company_contacts`. Nie wymaga żadnego klucza.
+zapisuje je w tabeli `company_contacts`. Jeśli zgadywanie nic nie znajdzie, a w `.env` jest
+`TAVILY_API_KEY` (klucz z tavily.com), szuka strony przez Tavily i sprawdza wyniki tak samo.
+Bez klucza działa samo zgadywanie.
 
 ```bash
 .venv/bin/python company_contacts.py search schaltanlag --canton AG

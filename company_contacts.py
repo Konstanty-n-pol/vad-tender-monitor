@@ -1,9 +1,11 @@
 """Company websites, e-mails and phone numbers from Swiss company websites (Impressum).
 
-No search engine and no API key: for each company, candidate domains are guessed from its
-registered name and trade names (e.g. "Beltech Schaltanlagen AG" -> beltech.ch,
-beltech-schaltanlagen.ch, beltechschaltanlagen.ch, ...). A candidate is only accepted when the
-site proves it belongs to that company:
+Step 1, free: candidate domains are guessed from the registered name and trade names
+(e.g. "Beltech Schaltanlagen AG" -> beltech.ch, beltech-schaltanlagen.ch, ...).
+Step 2, only if step 1 finds nothing and TAVILY_API_KEY is set (.env): a Tavily web search
+for '"<name>" <locality>'; business directories (moneyhouse, LinkedIn, ...) are skipped and
+the remaining result domains are checked the same way.
+A site is only accepted when it proves it belongs to that company:
 - "uid": the company's UID (CHE-123.456.789) is printed on the site, which Swiss law requires
   in the Impressum of most companies -> certain;
 - "name+address": the company name AND its postal code or street appear -> very likely.
@@ -29,6 +31,18 @@ from datetime import date
 from urllib.parse import urljoin, urlparse
 
 import requests
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
+TAVILY_URL = "https://api.tavily.com/search"
+# result domains that are directories/registers/social networks, never the company's own site
+DIRECTORY_HOSTS = re.compile(
+    r"moneyhouse|zefix|linkedin|facebook|instagram|twitter|x\.com|youtube|xing|local\.ch|"
+    r"search\.ch|help\.ch|easymonitoring|northdata|companyhouse|business-monitor|monetas|"
+    r"firmenwissen|kompass|europages|yelp|google|wikipedia|shab\.ch|uid\.admin|"
+    r"dnb\.com|opencorporates|bisnode|tel\.search|swissfirms|cylex|gelbe|indeed|jobs|"
+    r"glassdoor|kununu", re.I)
 
 from company_register import connect as connect_register, format_uid, normalize
 
@@ -228,7 +242,48 @@ def find_contacts(company: dict, website: str = None) -> dict:
             found = check_site(session, prefix + domain, company)
             if found:
                 return found
-    return dict(website=None, note="no verified website among guessed domains")
+    tried = set(candidate_domains(names))
+    for root in tavily_candidates(company):
+        host = urlparse(root).netloc.removeprefix("www.")
+        if host in tried:
+            continue
+        tried.add(host)
+        found = check_site(session, root, company)
+        if found:
+            found["found_by"] = "tavily"
+            return found
+    note = "no verified website among guessed domains"
+    if not os.environ.get("TAVILY_API_KEY"):
+        note += " (Tavily not used: TAVILY_API_KEY not set)"
+    else:
+        note += " or Tavily results"
+    return dict(website=None, note=note)
+
+
+def tavily_candidates(company: dict, max_sites: int = 4) -> list:
+    """Root URLs of the top web-search results that are not directories."""
+    key = os.environ.get("TAVILY_API_KEY")
+    if not key:
+        return []
+    query = f'"{company['name']}" {company['locality'] or ''}'.strip()
+    try:
+        r = requests.post(TAVILY_URL, json={"query": query, "max_results": 8},
+                          headers={"Authorization": f"Bearer {key}"}, timeout=30)
+        r.raise_for_status()
+        results = r.json().get("results") or []
+    except (requests.RequestException, ValueError) as e:
+        print(f"  [tavily] {company['name']}: {e}", file=sys.stderr)
+        return []
+    roots = []
+    for res in results:
+        u = urlparse(res.get("url") or "")
+        if not u.netloc or DIRECTORY_HOSTS.search(u.netloc):
+            continue
+        root = f"{u.scheme}://{u.netloc}"
+        hosts = {urlparse(r).netloc.removeprefix("www.") for r in roots}
+        if u.netloc.removeprefix("www.") not in hosts:
+            roots.append(root)
+    return roots[:max_sites]
 
 
 # ------------------------------------------------------------------ storage and commands
@@ -260,7 +315,8 @@ def _print(company, res):
     if not res.get("website"):
         print(f"  - {res.get('note')}")
         return
-    print(f"  www:   {res['website']}  (proof: {res.get('confidence')})")
+    via = " via Tavily" if res.get("found_by") == "tavily" else ""
+    print(f"  www:   {res['website']}  (proof: {res.get('confidence')}{via})")
     print(f"  email: {', '.join(res.get('emails') or []) or '-'}")
     print(f"  tel:   {', '.join(res.get('phones') or []) or '-'}")
 
