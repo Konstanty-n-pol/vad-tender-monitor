@@ -156,7 +156,19 @@ COMPANY_MATCH_TERM_GROUPS = {
     # Robotics (added 2026-12-06): "robot" is a stem covering Robotik, robotique, robotica,
     # robotics, Roboter/Industrieroboter, Robotersysteme... — verified live: ~815 companies,
     # incl. some noise (lawn-mower robot retail, drone services, companies in liquidation).
-    "Robotyka / Robotics": ["robot", "cobot"],
+    # Extended 2026-12-07 with robot-integrator terms (example target: Robotec Solutions AG, a
+    # system integrator buying FANUC/Omron/Cognex/Festo/Schunk components). Counts verified live
+    # (alone / with role term): automatisierungstechnik 85/53, automatisierungslösung 89/45,
+    # bildverarbeitung 71/44, steuerungsbau 56/25, sondermaschinenbau 27/11, intralogistik 25/17.
+    # Deliberately NOT added: automazione (359, too broad), agv (short stem), drone/drohne (photo/hobby
+    # noise); steuerungstechnik (112) and antriebstechnik (127) left out as optional/too broad.
+    "Robotyka / Robotics": [
+        "robot", "cobot",
+        "automatisierungstechnik", "automatisierungslösung", "bildverarbeitung", "steuerungsbau",
+        "sondermaschinenbau", "intralogistik", "handhabungstechnik", "handlingsystem", "palettier",
+        "montageautomation", "automatisation industrielle", "systèmes automatisés",
+        "sistemi di automazione",
+    ],
 }
 
 # Flat union of the groups above, kept for Python-side re-confirmation (filters.py's
@@ -207,6 +219,36 @@ INDUSTRIAL_DOMAIN_TERMS = [
     "équipement naval", "construction navale", "équipement de navires",
     "attrezzature navali", "cantieristica navale",
     "marine equipment", "shipbuilding", "naval equipment", "vessel equipment", "maritime equipment",
+    # Industrial automation / measurement & control / industrial products — added 2026-10-03 after
+    # Bachofen Ltd (Zweck: "Fabrikation von und Handel mit Industrieprodukten, insbesondere der
+    # industriellen Automation und Mess- und Regeltechnik, Planung von Steuerungen und ganzen
+    # Produktionsanlagen") was missed. Counts with a role term (live Zefix): industrieprodukt 197,
+    # regeltechnik 125 (also covers "mess- und regeltechnik"), messtechnik 142, produktionsanlage 193,
+    # industriellen/industrielle automation 20/18, produits industriels 99, prodotti industriali 58,
+    # automazione industriale 27, automation industrielle 5. Bare "automation" (976), "steuerung"
+    # (1163) and "fabrikation" (3970) deliberately left out as too broad.
+    "industrieprodukt", "industriellen automation", "industrielle automation", "regeltechnik",
+    "messtechnik", "produktionsanlage",
+    "automation industrielle", "produits industriels",
+    "automazione industriale", "prodotti industriali",
+    # Marine equipment/spares, narrowed 2026-10-03. First version added bare "schiff", "shipping",
+    # "maritim", "nautic", "marine", "offshore", "naval" etc. -> 1677 companies, ~all noise (generic
+    # traders listing "Autos, Maschinen, Textilien, Schiffe, ..." in a laundry-list purpose, e-commerce
+    # "shipping", shells mentioning "maritim" once). Kept only terms that name ship EQUIPMENT/PARTS/
+    # chandlery. Shipping operators (Reederei, Schifffahrt, ship management) deliberately NOT here —
+    # they are customers, not suppliers; add as a separate category if wanted.
+    "schiffsbedarf", "schiffsersatzteil", "schiffsteile", "schiffsmotor", "bootsersatzteil",
+    "ersatzteile für schiffe", "ersatzteile schiff", "pièces navales", "forniture navali",
+   
+    # Added 2026-10-03 at the user's request (Satomec SA: "Vertrieb von Bauteilen für die elektrische und
+    # elektronische Industrie ... technische Vertretungen auf dem Gebiet der Automation und Elektronik"
+    # was missed). Bare "automation" is broad (976 with a role term) — accepted because the planned
+    # LLM triage stage filters noise. Narrow phrases first-hand from Satomec's wording.
+    "automation", "automation und elektronik", "elektronische industrie", "bauteile für die elektr",
+    # Ship supply / chandlery wording (live counts with role term): bootszubehör 55, schiffszubehör 16,
+    # yachtzubehör 8, accessori nautici 6, accastillage 4, schiffsmakler 3, bootsbedarf 2.
+    "schiffszubehör", "bootszubehör", "yachtzubehör", "bootsbedarf", "schiffsmakler",
+    "accastillage", "accessori nautici",
 ]
 
 # Toggle for the separate distributor/broker/reseller report (main.py runs it independently
@@ -244,6 +286,8 @@ COMMODITY_TIER_2_TERMS = {
     "équipement naval", "construction navale", "équipement de navires",
     "attrezzature navali", "cantieristica navale",
     "marine equipment", "shipbuilding", "naval equipment", "vessel equipment", "maritime equipment",
+    "schiffsbedarf", "schiffsersatzteil", "schiffsteile", "schiffsmotor", "bootsersatzteil", "ersatzteile für schiffe", "ersatzteile schiff", "pièces navales", "forniture navali", "industrieprodukt", "industriellen automation", "industrielle automation", "regeltechnik", "messtechnik", "produktionsanlage", "automation industrielle", "produits industriels", "automazione industriale", "prodotti industriali",
+    "schiffszubehör", "bootszubehör", "yachtzubehör", "bootsbedarf", "schiffsmakler", "accastillage", "accessori nautici", "automation", "automation und elektronik", "elektronische industrie", "bauteile für die elektr",
 }
 
 # Human-readable activity-category grouping, derived purely from which keyword actually matched
@@ -264,6 +308,12 @@ ACTIVITY_CATEGORY_MAP = {
     "transformator": "Transformatory",
     # Robotyka / Robotics
     "robot": "Robotyka / Robotics", "cobot": "Robotyka / Robotics",
+    "automatisierungstechnik": "Robotyka / Robotics", "automatisierungslösung": "Robotyka / Robotics",
+    "bildverarbeitung": "Robotyka / Robotics", "steuerungsbau": "Robotyka / Robotics",
+    "sondermaschinenbau": "Robotyka / Robotics", "intralogistik": "Robotyka / Robotics",
+    "handhabungstechnik": "Robotyka / Robotics", "handlingsystem": "Robotyka / Robotics",
+    "palettier": "Robotyka / Robotics", "montageautomation": "Robotyka / Robotics",
+    "systèmes automatisés": "Robotyka / Robotics", "sistemi di automazione": "Robotyka / Robotics",
     # Wyłączniki / rozłączniki
     "leistungsschalter": "Wyłączniki / rozłączniki", "circuit breaker": "Wyłączniki / rozłączniki",
     "trennschalter": "Wyłączniki / rozłączniki", "disconnector": "Wyłączniki / rozłączniki",
@@ -293,6 +343,37 @@ ACTIVITY_CATEGORY_MAP = {
     "attrezzature industriali": "Maszyny przemysłowe", "impianti industriali": "Maszyny przemysłowe",
     "industrial machinery": "Maszyny przemysłowe", "industrial equipment": "Maszyny przemysłowe",
     "machine building": "Maszyny przemysłowe", "plant engineering": "Maszyny przemysłowe",
+    # Dodane 2026-10-03 (marine/shipping + automatyka/pomiary)
+    "schiffszubehör": "Wyposażenie morskie / stoczniowe",
+    "bootszubehör": "Wyposażenie morskie / stoczniowe",
+    "yachtzubehör": "Wyposażenie morskie / stoczniowe",
+    "bootsbedarf": "Wyposażenie morskie / stoczniowe",
+    "schiffsmakler": "Wyposażenie morskie / stoczniowe",
+    "accastillage": "Wyposażenie morskie / stoczniowe",
+    "accessori nautici": "Wyposażenie morskie / stoczniowe",
+    "automation": "Elektronika / automatyka",
+    "automation und elektronik": "Elektronika / automatyka",
+    "elektronische industrie": "Elektronika / automatyka",
+    "bauteile für die elektr": "Elektronika / automatyka",
+    "schiffsbedarf": "Wyposażenie morskie / stoczniowe",
+    "schiffsersatzteil": "Wyposażenie morskie / stoczniowe",
+    "schiffsteile": "Wyposażenie morskie / stoczniowe",
+    "schiffsmotor": "Wyposażenie morskie / stoczniowe",
+    "bootsersatzteil": "Wyposażenie morskie / stoczniowe",
+    "ersatzteile für schiffe": "Wyposażenie morskie / stoczniowe",
+    "ersatzteile schiff": "Wyposażenie morskie / stoczniowe",
+    "pièces navales": "Wyposażenie morskie / stoczniowe",
+    "forniture navali": "Wyposażenie morskie / stoczniowe",
+    "industrieprodukt": "Maszyny przemysłowe",
+    "industriellen automation": "Maszyny przemysłowe",
+    "industrielle automation": "Maszyny przemysłowe",
+    "regeltechnik": "Maszyny przemysłowe",
+    "messtechnik": "Maszyny przemysłowe",
+    "produktionsanlage": "Maszyny przemysłowe",
+    "automation industrielle": "Maszyny przemysłowe",
+    "produits industriels": "Maszyny przemysłowe",
+    "automazione industriale": "Maszyny przemysłowe",
+    "prodotti industriali": "Maszyny przemysłowe",
     # Elektrotechnika / energetyka ogólna — najbardziej ogólna, traktowana jako fallback
     "elektrotechnik": "Elektrotechnika / energetyka ogólna",
     "energieversorgung": "Elektrotechnika / energetyka ogólna",
@@ -349,6 +430,7 @@ ACTIVITY_CATEGORY_PRIORITY = [
     "Robotyka / Robotics",
     "Obróbka mechaniczna / produkcja precyzyjna",
     "Odlewy / komponenty", "Wyposażenie morskie / stoczniowe", "Maszyny przemysłowe",
+    "Elektronika / automatyka",
     "Elektrotechnika / energetyka ogólna",
 ]
 
@@ -405,4 +487,36 @@ SOURCES_ENABLED = {
     "ted": True,
     "ezamowienia": False,  # enable once NoticeType enum values are confirmed from integration docs
     "prozorro": True,      # UA public procurement — starlink keyword group only (2026-11-26)
+}
+
+
+# Target NOGA (2008 numbering, as shown by registry aggregators) classes for the customer search
+# (ship supply / chandlers, shipowners and operators, repairers, equipment traders). Chosen
+# 2026-10-07 from the KUBB hierarchy (kubb-tool.bfs.admin.ch). Per-company NOGA is NOT available in
+# bulk (LINDAS/UID public service don't return it), so target_fit.py asks the LLM to assign the most
+# probable class from this list, the way BFS derives a provisional code from the purpose text.
+# Tier A = core; tier B = supporting (service/repair, components, producers) — prune if too noisy.
+# Deliberately excluded: food/animal/textile wholesale (462x-464x), 3012 pleasure boats, 4690.
+NOGA_TARGET_CLASSES = {
+    "5010": ("Sea and coastal passenger water transport", "A"),
+    "5020": ("Sea and coastal freight water transport", "A"),
+    "5030": ("Inland passenger water transport", "A"),
+    "5040": ("Inland freight water transport", "A"),
+    "5222": ("Service activities incidental to water transportation", "A"),
+    "4614": ("Agents involved in the sale of machinery, industrial equipment, ships and aircraft", "A"),
+    "4669": ("Wholesale of other machinery and equipment", "A"),
+    "3315": ("Repair and maintenance of ships and boats", "A"),
+    "3011": ("Building of ships and floating structures", "A"),
+    "4671": ("Wholesale of solid, liquid and gaseous fuels and related products", "A"),
+    "4674": ("Wholesale of hardware, plumbing and heating equipment and supplies", "A"),
+    "4676": ("Wholesale of other intermediate products", "A"),
+    "4618": ("Agents specialised in the sale of other particular products", "A"),
+    "4652": ("Wholesale of electronic and telecommunications equipment and parts", "B"),
+    "4662": ("Wholesale of machine tools", "B"),
+    "4663": ("Wholesale of mining, construction and civil engineering machinery", "B"),
+    "4666": ("Wholesale of other office machinery and equipment", "B"),
+    "3312": ("Repair of machinery", "B"),
+    "3314": ("Repair of electrical equipment", "B"),
+    "3320": ("Installation of industrial machinery and equipment", "B"),
+    "2712": ("Manufacture of electricity distribution and control apparatus", "B"),
 }

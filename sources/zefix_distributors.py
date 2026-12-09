@@ -71,10 +71,17 @@ def _pattern(terms_config) -> str:
     return "|".join(_sparql_regex_escape(t) for t in sorted(terms))
 
 
-def fetch() -> list:
-    records = []
+DOMAIN_CHUNK_SIZE = 5
+RAW_ROW_LIMIT = 3000  # keep in sync with LIMIT in _QUERY_TEMPLATE
+
+
+def _fetch_bindings(domain_terms: list) -> list:
+    """One SPARQL request for a small slice of the domain terms. Splitting the 55-term domain
+    list into chunks avoids LINDAS' non-deterministic/incomplete results on one expensive
+    combined regex (see sources/zefix.py docstring) — confirmed live 2026-10-03: with a single
+    55-term query a known match (Bachofen Ltd) silently dropped out between runs."""
     query = _QUERY_TEMPLATE.format(
-        domain_pattern=_pattern(INDUSTRIAL_DOMAIN_TERMS),
+        domain_pattern=_pattern(domain_terms),
         role_pattern=_pattern(DISTRIBUTOR_ROLE_TERMS),
     )
     try:
@@ -88,10 +95,25 @@ def fetch() -> list:
             timeout=TIMEOUT,
         )
         resp.raise_for_status()
-        data = resp.json()
+        bindings = resp.json().get("results", {}).get("bindings", [])
     except requests.RequestException as e:
-        print(f"[zefix_distributors] SPARQL query failed: {e}")
-        return records
+        print(f"[zefix_distributors] SPARQL query failed for {domain_terms[:2]}...: {e}")
+        return []
+    if len(bindings) >= RAW_ROW_LIMIT:
+        print(f"[zefix_distributors] WARNING: chunk {domain_terms[:2]}... hit the {RAW_ROW_LIMIT}-row cap, results truncated")
+    return bindings
+
+
+def fetch() -> list:
+    records = []
+    terms = sorted(set(INDUSTRIAL_DOMAIN_TERMS))
+    bindings = []
+    for i in range(0, len(terms), DOMAIN_CHUNK_SIZE):
+        chunk = terms[i:i + DOMAIN_CHUNK_SIZE]
+        rows = _fetch_bindings(chunk)
+        print(f"[zefix_distributors] chunk {i // DOMAIN_CHUNK_SIZE + 1}: {len(rows)} raw rows")
+        bindings.extend(rows)
+    data = {"results": {"bindings": bindings}}
 
     # Dedup by company_uri — see sources/zefix.py docstring for why (name/legal-form language
     # cross product).
