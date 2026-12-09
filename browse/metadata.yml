@@ -1,0 +1,74 @@
+title: Firmy w Szwajcarii
+description_html: |-
+  Pełny rejestr handlowy (Zefix) z osobami (SHAB) i kontaktami ze stron firm.<br>
+  Zacznij od <a href="/ch_companies/szukaj_firm">Szukaj firm</a>
+  albo <a href="/ch_companies/szukaj_osob">Szukaj osób</a>.
+  Tabele <b>firmy</b> i <b>osoby</b> mają filtry i fasety (np. kanton).
+databases:
+  ch_companies:
+    tables:
+      firmy:
+        description: "Wszystkie firmy z rejestru, ze stroną, e-mailem i telefonem (jeśli znalezione)."
+        facets: [kanton, forma_prawna]
+        sort: nazwa
+      osoby:
+        description: "Osoby obecnie wpisane do firm (zarząd, dyrektorzy, prokurenci, rewidenci)."
+        facets: [kanton, funkcja]
+      companies: {hidden: true}
+      company_contacts: {hidden: true}
+      people_events: {hidden: true}
+      shab_publications: {hidden: true}
+      shab_company_backfill: {hidden: true}
+      shab_sync: {hidden: true}
+      register_runs: {hidden: true}
+      company_people_current: {hidden: true}
+    queries:
+      szukaj_firm:
+        title: Szukaj firm
+        description_html: |-
+          <b>Słowa</b>: wszystkie muszą wystąpić w nazwie lub celu działalności.
+          <code>a|b</code> = a lub b, <code>-słowo</code> = bez tego słowa.
+          Przykład: <code>schaltanlag handel|vertrieb -immobilien</code>.
+          <b>Kanton</b>: np. <code>AG</code> albo puste = cała Szwajcaria.
+          <b>Tylko z kontaktem</b>: wpisz <code>tak</code>.
+          Wyszukiwanie w całym rejestrze trwa kilka sekund; pokazuje do 1000 firm.
+        sql: |-
+          with trafienia as (
+            select c.uid, c.name, c.locality, c.canton, c.purpose
+            from companies c
+            left join company_contacts k on k.uid = c.uid
+            where c.in_liquidation = 0 and c.removed_on is null
+              and (:kanton = '' or c.canton = upper(:kanton))
+              and (:tylko_z_kontaktem = '' or k.website is not null)
+              and matches(c.search_text, :slowa)
+            order by c.canton, c.name
+            limit 1000
+          ),
+          ludzie as (
+            select p.uid, group_concat(coalesce(p.last_name, p.org_name) || coalesce(' ' || p.first_names, '')
+                   || coalesce(' (' || p.role || ')', ''), '; ') as osoby
+            from company_people_current p
+            where p.uid in (select uid from trafienia)
+            group by p.uid
+          )
+          select t.name as nazwa,
+                 'CHE-' || substr(t.uid, 4, 3) || '.' || substr(t.uid, 7, 3) || '.' || substr(t.uid, 10, 3) as uid,
+                 t.locality as miejscowosc, t.canton as kanton,
+                 k.website as strona, k.emails as emaile, k.phones as telefony,
+                 l.osoby, t.purpose as cel
+          from trafienia t
+          left join company_contacts k on k.uid = t.uid
+          left join ludzie l on l.uid = t.uid
+          order by t.canton, t.name
+      szukaj_osob:
+        title: Szukaj osób
+        description_html: |-
+          Wpisz nazwisko (i ewentualnie imię), np. <code>Müller Hans</code>.
+          Pokazuje, w jakich firmach ta osoba ma dziś funkcję.
+        sql: |-
+          select o.nazwisko, o.imiona, o.miejsce_zamieszkania, o.funkcja, o.podpis,
+                 o.firma, o.uid, o.kanton, o.od
+          from osoby o
+          where matches(o.klucz, :nazwisko)
+          order by o.nazwisko, o.firma
+          limit 500

@@ -94,6 +94,19 @@ Bez klucza działa samo zgadywanie.
 
 Plik z `export` zawiera firmę, stronę, e-maile, telefony i osoby z SHAB w jednym pliku CSV.
 
+## Przeglądarka bazy (Datasette)
+
+```bash
+.venv/bin/python browse.py
+```
+
+Otwiera w przeglądarce stronę http://127.0.0.1:8001 (zatrzymanie: Ctrl+C w Terminalu):
+
+- **Szukaj firm**: słowa jak w `search_companies.py` (`a|b` = lub, `-słowo` = bez), kanton,
+  opcja „tylko z kontaktem”. Wyniki pokazują stronę, e-maile, telefony i osoby z zarządu.
+- **Szukaj osób**: w jakich firmach dana osoba ma dziś funkcję.
+- **Tabele `firmy` i `osoby`**: filtry, fasety (np. kanton) i eksport do CSV.
+
 ## Uruchomienie lokalne
 
 ```bash
