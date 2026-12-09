@@ -1,0 +1,107 @@
+"""Turn an English search phrase into register search terms in German, French and Italian.
+
+Swiss company purposes are written in DE, FR or IT. "ship spare parts" becomes
+    schiff|navire|nave|marine|ship  ersatzteil|piece de rechange|pieces detachees|ricambi|spare part
+i.e. one group per concept (all groups must match, any word inside a group may), the same
+syntax search_companies.py and the browser use. Claude does the translation (needs
+ANTHROPIC_API_KEY in .env); results are cached in the database, so each phrase is translated
+once. Without a key the phrase is used as typed.
+
+A phrase starting with "=" is never translated: "=schaltanlag handel|vertrieb" is used as is.
+"""
+import json
+import os
+import sqlite3
+
+from dotenv import load_dotenv
+
+from company_register import DB_PATH, normalize
+
+load_dotenv()
+MODEL = "claude-haiku-5-5"
+SCHEMA = """CREATE TABLE IF NOT EXISTS query_translations (
+    phrase TEXT PRIMARY KEY, expansion TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)"""
+
+SYSTEM = """You turn an English search phrase into substring search terms for Swiss \
+commercial-register purpose texts ("Zweck"), which are written in German, French or Italian \
+(sometimes English). Split the phrase into its concepts. For each concept give 3-10 search \
+terms covering German, French, Italian and English wording used in such texts.
+Rules for terms:
+- lower case, no accents (a, e, u instead of ä, é, ü), no quotes;
+- use word STEMS that also match inflections and German compounds: "schaltanlag" matches \
+"Mittelspannungsschaltanlagen", "ersatzteil" matches "Ersatzteilen", "robot" matches \
+"Robotik"/"robotique"/"robotica";
+- at least 4 characters, never generic words that would match everything (handel, service, \
+produkt, waren, commerce, vente, vendita are fine ONLY if the concept itself is trade/sale);
+- spaces inside a term are allowed for fixed expressions ("pieces de rechange").
+Concepts that are only filler ("companies", "firms", "in Switzerland") get no group.
+Optionally list exclude terms only when the user asks to exclude something ("not", "without")."""
+
+OUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "groups": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "exclude": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["groups", "exclude"],
+    "additionalProperties": False,
+}
+
+
+def _clean(term: str) -> str:
+    return " ".join(normalize(term).replace("|", " ").replace("_", " ").split())
+
+
+def to_query(groups: list, exclude: list) -> str:
+    """Build the matches() syntax. Spaces separate groups, so inner spaces become '_'."""
+    parts = []
+    for g in groups:
+        terms = [t for t in dict.fromkeys(_clean(x) for x in g) if len(t) >= 3]
+        if terms:
+            parts.append("|".join(t.replace(" ", "_") for t in terms))
+    for x in exclude:
+        t = _clean(x)
+        if len(t) >= 3:
+            parts.append("-" + t.replace(" ", "_"))
+    return " ".join(parts)
+
+
+def translate(phrase: str, db_path=DB_PATH) -> tuple:
+    """(query, note). note says how the phrase was handled."""
+    phrase = " ".join((phrase or "").split())
+    if not phrase:
+        return "", ""
+    if phrase.startswith("="):
+        return phrase[1:].strip(), "used as typed"
+    key = phrase.lower()
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(SCHEMA)
+        row = conn.execute("SELECT expansion FROM query_translations WHERE phrase = ?",
+                           (key,)).fetchone()
+        if row:
+            return row[0], "translated (cached)"
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return phrase, "not translated: ANTHROPIC_API_KEY missing in .env"
+        import anthropic
+        client = anthropic.Anthropic()
+        resp = client.messages.create(
+            model=MODEL, max_tokens=1500, system=SYSTEM,
+            messages=[{"role": "user", "content": phrase}],
+            output_config={"format": {"type": "json_schema", "schema": OUT_SCHEMA}},
+        )
+        data = json.loads(next(b.text for b in resp.content if b.type == "text"))
+        query = to_query(data["groups"], data["exclude"]) or phrase
+        conn.execute("INSERT OR REPLACE INTO query_translations (phrase, expansion) VALUES (?, ?)",
+                     (key, query))
+        conn.commit()
+        return query, "translated"
+    except Exception as e:  # never break the search page because of the translation
+        return phrase, f"not translated ({type(e).__name__}: {e})"
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    import sys
+    print(translate(" ".join(sys.argv[1:]) or "ship spare parts"))

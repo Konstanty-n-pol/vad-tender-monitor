@@ -1,6 +1,6 @@
 """Open the Swiss company database in the web browser (Datasette).
 
-    python browse.py            # opens http://127.0.0.1:8001 in the browser
+    python browse.py            # opens http://127.0.0.1:8001/search in the browser
     python browse.py --port 8050
 
 Creates two friendly views first (firmy = companies + contacts, osoby = current people),
@@ -60,10 +60,13 @@ def main():
            "--setting", "sql_time_limit_ms", "20000",
            "--setting", "facet_time_limit_ms", "3000",
            "--setting", "default_page_size", "100"]
+    url = f"http://127.0.0.1:{args.port}/search"
+    print(f"Wyszukiwarka: {url}   (zatrzymanie: Ctrl+C)")
     if not args.no_open:
-        cmd.append("--open")
-    print(f"Przeglądarka: http://127.0.0.1:{args.port}   (zatrzymanie: Ctrl+C)")
-    subprocess.run(cmd)
+        import threading, webbrowser
+        threading.Timer(3, webbrowser.open, [url]).start()
+    # cwd = project folder, so the plugins can import query_translate / company_register
+    subprocess.run(cmd, cwd=HERE)
 
 
 if __name__ == "__main__":

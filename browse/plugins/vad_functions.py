@@ -1,7 +1,8 @@
 """SQL functions for the Datasette browser (browse.py).
 
 matches(search_text, query) uses the same rules as search_companies.py:
-  words separated by spaces must ALL match, "a|b" = a or b, "-word" = must NOT match;
+  words separated by spaces must ALL match, "a|b" = a or b, "-word" = must NOT match,
+  "_" = a space inside one term;
   case and accents do not matter ("uberwachung" finds "Überwachung").
 """
 import unicodedata
@@ -20,7 +21,8 @@ def matches(search_text, query):
     text = search_text or ""
     for word in query.split():
         negate = word.startswith("-") and len(word) > 1
-        alts = [_normalize(a) for a in word.lstrip("-").split("|") if a]
+        # "_" stands for a space inside one term ("pieces_de_rechange")
+        alts = [_normalize(a.replace("_", " ")) for a in word.lstrip("-").split("|") if a]
         hit = any(a in text for a in alts)
         if hit == negate:
             return 0

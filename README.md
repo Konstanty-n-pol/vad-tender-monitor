@@ -100,7 +100,14 @@ Plik z `export` zawiera firmę, stronę, e-maile, telefony i osoby z SHAB w jedn
 .venv/bin/python browse.py
 ```
 
-Otwiera w przeglądarce stronę http://127.0.0.1:8001 (zatrzymanie: Ctrl+C w Terminalu):
+Otwiera w przeglądarce prostą wyszukiwarkę http://127.0.0.1:8001/search (zatrzymanie:
+Ctrl+C w Terminalu). Frazę wpisujesz **po angielsku**, np. „ship spare parts”. Claude
+(`query_translate.py`, klucz `ANTHROPIC_API_KEY`) tłumaczy ją na słowa niemieckie, francuskie i
+włoskie, a skrypt szuka we wszystkich naraz. Każda fraza jest tłumaczona tylko raz, bo wynik
+trafia do pamięci podręcznej. Przycisk **Download Excel** pobiera wyniki (do 5000 firm) jako
+`.xlsx`. Fraza zaczynająca się od `=` nie jest tłumaczona.
+
+Zaawansowane widoki Datasette (http://127.0.0.1:8001):
 
 - **Szukaj firm**: słowa jak w `search_companies.py` (`a|b` = lub, `-słowo` = bez), kanton,
   opcja „tylko z kontaktem”. Wyniki pokazują stronę, e-maile, telefony i osoby z zarządu.

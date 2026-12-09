@@ -1,0 +1,173 @@
+"""The simple search page: /search (HTML) and /search.xlsx (Excel download).
+
+One box in English -> query_translate.translate() turns it into DE/FR/IT terms -> the same
+matches() search as everywhere else, with the company's website, e-mails, phones and people.
+"""
+import asyncio
+import html
+import io
+import re
+from urllib.parse import urlencode
+
+from datasette import hookimpl
+from datasette.utils.asgi import Response
+
+import query_translate
+
+DB = "ch_companies"
+MAX_ROWS = 5000   # rows in the Excel file
+SHOW_ROWS = 300   # rows shown on the page
+CANTONS = ["AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE", "NW",
+           "OW", "SG", "SH", "SO", "SZ", "TG", "TI", "UR", "VD", "VS", "ZG", "ZH"]
+
+SQL = """
+with hits as (
+  select c.uid, c.name, c.legal_form, c.street, c.postal_code, c.locality, c.canton, c.purpose
+  from companies c left join company_contacts k on k.uid = c.uid
+  where c.in_liquidation = 0 and c.removed_on is null
+    and (:canton = '' or c.canton = :canton)
+    and (:contact = '' or k.website is not null)
+    and matches(c.search_text, :q)
+  order by (k.website is null), c.canton, c.name
+  limit :lim
+),
+people as (
+  select p.uid, group_concat(coalesce(p.last_name, p.org_name) || coalesce(' ' || p.first_names, '')
+         || coalesce(' (' || p.role || ')', ''), '; ') as people
+  from company_people_current p where p.uid in (select uid from hits) group by p.uid
+)
+select h.name, 'CHE-' || substr(h.uid,4,3) || '.' || substr(h.uid,7,3) || '.' || substr(h.uid,10,3) as uid,
+       h.legal_form, h.street, h.postal_code, h.locality, h.canton,
+       k.website, k.emails, k.phones, pp.people, h.purpose
+from hits h left join company_contacts k on k.uid = h.uid left join people pp on pp.uid = h.uid
+order by (k.website is null), h.canton, h.name
+"""
+COLUMNS = ["Company", "UID", "Legal form", "Street", "Postal code", "Town", "Canton",
+           "Website", "E-mails", "Phones", "People (board, management)", "Purpose"]
+
+STYLE = """
+body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;margin:0;color:#1d2433;background:#f6f7f9}
+header{background:#14213d;color:#fff;padding:14px 28px;font-size:18px;font-weight:600}
+main{padding:20px 28px;max-width:1400px}
+form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:#fff;padding:16px;border-radius:8px;box-shadow:0 1px 3px #0001}
+input[type=text]{flex:1;min-width:320px;font-size:17px;padding:10px 12px;border:1px solid #c5cad3;border-radius:6px}
+select,button,a.btn{font-size:15px;padding:9px 14px;border-radius:6px;border:1px solid #c5cad3;background:#fff}
+button{background:#1f6feb;color:#fff;border-color:#1f6feb;cursor:pointer}
+a.btn{background:#1a7f37;color:#fff;border-color:#1a7f37;text-decoration:none}
+.info{margin:14px 2px;color:#4b5565;font-size:14px}.info code{background:#eef1f5;padding:1px 5px;border-radius:4px}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13.5px;box-shadow:0 1px 3px #0001}
+th{background:#eef1f5;text-align:left;padding:8px;position:sticky;top:0}
+td{padding:7px 8px;border-top:1px solid #e6e8ec;vertical-align:top}
+td.p{color:#4b5565;max-width:420px}.muted{color:#8a93a3}
+.examples a{margin-right:12px}
+"""
+
+
+def _params(request):
+    a = request.args
+    canton = (a.get("canton") or "").upper()
+    return ((a.get("q") or "").strip(), canton if canton in CANTONS else "",
+            "1" if a.get("contact") else "")
+
+
+async def _run(datasette, phrase, canton, contact, limit):
+    query, note = await asyncio.to_thread(query_translate.translate, phrase)
+    db = datasette.get_database(DB)
+    res = await db.execute(SQL, {"q": query, "canton": canton, "contact": contact, "lim": limit},
+                           custom_time_limit=60000)
+    return query, note, [list(r) for r in res.rows]
+
+
+def _e(x):
+    return html.escape(str(x)) if x not in (None, "") else ""
+
+
+def _page(phrase, canton, contact, query, note, rows, total_more):
+    opts = "".join(f'<option value="{c}"{" selected" if c == canton else ""}>{c}</option>'
+                   for c in CANTONS)
+    out = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Swiss company search</title>
+<style>{STYLE}</style></head><body><header>Swiss company search</header><main>
+<form method="get" action="/search">
+<input type="text" name="q" value="{_e(phrase)}" placeholder="e.g. ship spare parts, robotics distributor, medium voltage switchgear" autofocus>
+<select name="canton"><option value="">All cantons</option>{opts}</select>
+<label><input type="checkbox" name="contact" value="1"{" checked" if contact else ""}> only with website/contact</label>
+<button type="submit">Search</button>
+</form>"""]
+    if not phrase:
+        ex = ["ship spare parts", "marine equipment trading", "robotics distributor",
+              "medium voltage switchgear", "industrial valves wholesale"]
+        out.append('<p class="info examples">Type in English, the search covers German, French '
+                   'and Italian company descriptions. Examples: ' + "".join(
+                       f'<a href="/search?{urlencode({"q": x})}">{x}</a>' for x in ex) + "</p>")
+    else:
+        dl = "/search.xlsx?" + urlencode({"q": phrase, "canton": canton, "contact": contact})
+        found = f"{len(rows)}{'+' if total_more else ''}"
+        out.append(f'<p class="info"><b>{found} companies</b> &nbsp; <a class="btn" href="{dl}">'
+                   f'Download Excel</a> &nbsp; Searched for: <code>{_e(query)}</code> '
+                   f'<span class="muted">({_e(note)})</span></p>')
+        if rows:
+            out.append("<table><tr>" + "".join(f"<th>{c}</th>" for c in
+                       ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
+                        "Purpose"]) + "</tr>")
+            for r in rows:
+                (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose) = r
+                link = f'<a href="{_e(web)}" target="_blank">{_e(re.sub(r"^https?://(www\\.)?", "", web))}</a>' if web else '<span class="muted">-</span>'
+                short = (purpose or "")[:260] + ("…" if purpose and len(purpose) > 260 else "")
+                out.append(
+                    f"<tr><td><b>{_e(name)}</b><br><span class='muted'>{_e(uid)}</span></td>"
+                    f"<td>{_e(pc)} {_e(town)}</td><td>{_e(cant)}</td><td>{link}</td>"
+                    f"<td>{_e((emails or '').replace(' | ', ', '))}</td>"
+                    f"<td>{_e((phones or '').replace(' | ', ', '))}</td>"
+                    f"<td>{_e((people or '')[:300])}</td><td class='p'>{_e(short)}</td></tr>")
+            out.append("</table>")
+            if total_more:
+                out.append(f'<p class="info">Showing the first {SHOW_ROWS}. The Excel file '
+                           f'has up to {MAX_ROWS}. Add words or pick a canton to narrow down.</p>')
+        out.append('<p class="info muted">Tip: start with "=" to search exact terms without '
+                   'translation, e.g. <code>=schaltanlag handel|vertrieb -immobilien</code></p>')
+    out.append("</main></body></html>")
+    return "".join(out)
+
+
+async def search_page(datasette, request):
+    phrase, canton, contact = _params(request)
+    if not phrase:
+        return Response.html(_page("", canton, contact, "", "", [], False))
+    query, note, rows = await _run(datasette, phrase, canton, contact, SHOW_ROWS + 1)
+    more = len(rows) > SHOW_ROWS
+    return Response.html(_page(phrase, canton, contact, query, note, rows[:SHOW_ROWS], more))
+
+
+async def search_xlsx(datasette, request):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    phrase, canton, contact = _params(request)
+    query, note, rows = await _run(datasette, phrase, canton, contact, MAX_ROWS)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Companies"
+    ws.append(COLUMNS)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for r in rows:
+        ws.append([x if x is not None else "" for x in r])
+    for col, width in zip("ABCDEFGHIJKL", [40, 17, 22, 28, 10, 20, 8, 32, 40, 22, 60, 90]):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    info = wb.create_sheet("Search")
+    for row in [("Phrase", phrase), ("Searched for", query), ("Note", note),
+                ("Canton", canton or "all"), ("Only with contact", "yes" if contact else "no"),
+                ("Companies", len(rows))]:
+        info.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    fname = re.sub(r"[^a-z0-9]+", "-", phrase.lower()).strip("-")[:40] or "companies"
+    return Response(buf.getvalue(), content_type=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"content-disposition": f'attachment; filename="{fname}.xlsx"'})
+
+
+@hookimpl
+def register_routes():
+    return [(r"^/search$", search_page), (r"^/search\.xlsx$", search_xlsx)]

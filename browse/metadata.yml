@@ -1,7 +1,8 @@
 title: Firmy w Szwajcarii
 description_html: |-
   Pełny rejestr handlowy (Zefix) z osobami (SHAB) i kontaktami ze stron firm.<br>
-  Zacznij od <a href="/ch_companies/szukaj_firm">Szukaj firm</a>
+  <b>Prosta wyszukiwarka (po angielsku, z eksportem do Excela): <a href="/search">/search</a></b><br>
+  Zaawansowane: <a href="/ch_companies/szukaj_firm">Szukaj firm</a>
   albo <a href="/ch_companies/szukaj_osob">Szukaj osób</a>.
   Tabele <b>firmy</b> i <b>osoby</b> mają filtry i fasety (np. kanton).
 databases:
