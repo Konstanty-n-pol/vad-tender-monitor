@@ -14,6 +14,38 @@ i statyczny dashboard HTML.
 | e-Zamówienia (PL) | ⏸️ zaimplementowane, wyłączone w `config.py` | Endpoint publiczny bez rejestracji (`mo-board/api/v1/notice`), ale wymaga parametru `NoticeType` (enum), którego wartości nie udało się ustalić metodą prób i błędów. Wartości są w Załączniku 3 do Regulaminu API, pobieranym z https://ezamowienia.gov.pl/pl/integracja/ — po ustaleniu, wpisz w `sources/ezamowienia.py::NOTICE_TYPE` i włącz w `config.py`. |
 | DTVP, Patterno, CEIDG, KRS, Kompas Inwestycji itd. | ❌ nie zaimplementowane | Zgodnie z planem budowy — to scraping bez API, najniższy priorytet, do zrobienia na końcu. |
 
+## Pełny rejestr firm CH (lokalna baza)
+
+`company_register.py` pobiera **cały** szwajcarski rejestr handlowy (Zefix przez LINDAS, bez
+logowania) do osobnego pliku `data/ch_companies.sqlite3`. To ok. 800 tys. firm z UID, nazwą,
+innymi nazwami handlowymi, formą prawną, celem działalności, adresem, gminą i kantonem.
+Pobieranie trwa ok. 3 minut, a plik ma ok. 1,3 GB, więc **nie jest commitowany** (jest w
+`.gitignore`). Dzięki temu wyszukiwanie widzi cały rejestr, a nie losową próbkę jak zapytania
+regex w `sources/zefix.py`.
+
+```bash
+.venv/bin/python company_register.py update     # pierwsze pobranie i każda aktualizacja
+.venv/bin/python company_register.py stats
+```
+
+Wyszukiwanie (`search_companies.py`, ok. 0,5–2 s na cały rejestr) działa tak:
+
+- każdy termin musi wystąpić (AND), a `a|b` w jednym terminie oznacza „a lub b”;
+- dopasowanie to podciąg w nazwie, innych nazwach i celu działalności, bez rozróżniania
+  wielkości liter i akcentów, więc `schaltanlag` znajdzie też „Mittelspannungsschaltanlagen”;
+- firmy w likwidacji są domyślnie ukryte.
+
+```bash
+.venv/bin/python search_companies.py schaltanlag
+.venv/bin/python search_companies.py robot "handel|vertrieb|distribu|commerce" --canton AG,ZH
+.venv/bin/python search_companies.py transformator --not "immobilien|holding" --csv wynik.csv
+.venv/bin/python search_companies.py --name "GE Vernova"
+```
+
+Rejestr w tym źródle nie ma daty rejestracji ani statusu „wykreślona”. Dlatego `first_seen`,
+`last_seen` i `removed_on` (ustawiane tylko po kompletnym przebiegu wszystkich 26 kantonów)
+pochodzą z naszych własnych przebiegów.
+
 ## Uruchomienie lokalne
 
 ```bash
