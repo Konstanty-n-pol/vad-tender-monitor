@@ -203,3 +203,15 @@ kliknij **Check visible with AI**. Haiku ocenia każdą widoczną firmę: yes / 
 25 firm na jedno zapytanie, 12 zapytań naraz, maks. 500 firm na kliknięcie.
 Odpowiedzi są zapisane (tabela `ai_checks`): to samo pytanie dla tej samej firmy nie kosztuje drugi raz.
 Potem wpisz `yes` w filtrze pod kolumną "AI check".
+
+## Tygodniowe podsumowanie newsletterów (lokalnie, prywatnie)
+
+`newsletter_digest.py` czyta skrzynkę z newsletterami przez IMAP **tylko do odczytu**, wycina sam tekst
+(bez linków, adresów e-mail i telefonów) i prosi Claude o 1-stronicowe podsumowanie dla CEO.
+Wynik: `raporty/RRRR-MM-DD.md` (nie trafia na GitHub). Hasło do skrzynki jest tylko w `.env` na Macu.
+
+1. Google: włącz weryfikację dwuetapową na koncie newsletterów, potem utwórz „Hasło do aplikacji”.
+2. Wpisz do `.env`: `NEWSLETTER_IMAP_USER=...` i `NEWSLETTER_IMAP_PASSWORD=...` (opcjonalnie `DIGEST_MAIL_TO=` adres CEO).
+3. Test bez kosztów: `python newsletter_digest.py --dry-run`
+4. Pełne podsumowanie: `python newsletter_digest.py`
+5. Automatycznie co poniedziałek 7:54: `bash scripts/install_newsletter_schedule.sh`
