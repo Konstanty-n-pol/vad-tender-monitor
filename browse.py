@@ -57,7 +57,7 @@ def main():
            "--metadata", str(HERE / "browse" / "metadata.yml"),
            "--plugins-dir", str(HERE / "browse" / "plugins"),
            "--port", str(args.port),
-           "--setting", "sql_time_limit_ms", "20000",
+           "--setting", "sql_time_limit_ms", "60000",
            "--setting", "facet_time_limit_ms", "3000",
            "--setting", "default_page_size", "100"]
     url = f"http://127.0.0.1:{args.port}/search"
