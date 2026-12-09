@@ -80,6 +80,9 @@ OBFUSCATED_DOT_RE = re.compile(r"\s*(?:\(dot\)|\[dot\]|\(punkt\)|\[punkt\])\s*",
 PHONE_RE = re.compile(
     r"(?<![\d+])(?:\+|00)41[\s.\-/]?(?:\(0\)[\s.\-/]?)?\d{2}[\s.\-/]?\d{3}[\s.\-/]?\d{2}"
     r"[\s.\-/]?\d{2}(?!\d)|(?<![\d+])0\d{2}[\s.\-/]?\d{3}[\s.\-/]?\d{2}[\s.\-/]?\d{2}(?!\d)")
+# e-mail domains must end in a real-looking TLD: drops script-encoded junk like vasb@tlfgrp.pu
+GOOD_TLDS = {"ch", "com", "net", "org", "swiss", "de", "li", "at", "fr", "it", "eu", "info",
+             "biz", "io", "co", "uk", "nl", "be", "lu", "us", "zuerich", "gmbh", "ag"}
 BAD_EMAIL_RE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|css|js)$|example\.|sentry|wixpress|"
                           r"@2x|domain\.|yourdomain|email\.com$", re.I)
 
@@ -156,7 +159,7 @@ def extract_emails(page: str) -> list:
     out = []
     for e in EMAIL_RE.findall(text):
         e = e.strip(".").lower()
-        if not BAD_EMAIL_RE.search(e) and e not in out:
+        if not BAD_EMAIL_RE.search(e) and e.rsplit(".", 1)[-1] in GOOD_TLDS and e not in out:
             out.append(e)
     return out
 
@@ -191,10 +194,16 @@ def _verify(text: str, company: dict) -> str:
     norm = normalize(text)
     core = " ".join(_name_tokens(company["name"]))
     if core and len(core) >= 4 and core in " ".join(re.findall(r"[a-z0-9]+", norm)):
+        # the address must really be the company's: postal code next to the locality
+        # ("5630 Muri"), or street name + postal code. A bare postal code is not enough
+        # (it matched a Basel optician's site for "H. Messner" in Aargau).
+        pc = company["postal_code"] or ""
+        town = (re.findall(r"[a-z]{3,}", normalize(company["locality"] or "")) or [""])[0]
         street = normalize(company["street"] or "").split("\n")[-1].strip()
-        street_word = (re.findall(r"[a-z]{4,}", street) or [""])[0]
-        if (company["postal_code"] and company["postal_code"] in text) or \
-                (street_word and street_word in norm):
+        street_word = (re.findall(r"[a-z]{5,}", street) or [""])[0]
+        if pc and town and re.search(rf"\b{pc}\s+{town}", norm):
+            return "name+address"
+        if pc and street_word and street_word in norm and re.search(rf"\b{pc}\b", norm):
             return "name+address"
     return None
 
@@ -224,8 +233,10 @@ def check_site(session, start_url: str, company: dict, require_proof: bool = Tru
             sources.append(u)
         emails += [x for x in e if x not in emails]
         phones += [x for x in p if x not in phones]
-    # addresses on the company's own domain first
-    emails.sort(key=lambda e: not e.endswith("@" + site_host) and not e.endswith("." + site_host))
+    # if the company has addresses on its own domain, drop the rest (web agency, impressum
+    # generator, ... e.g. hello@legally-ok.com)
+    own = [e for e in emails if e.endswith("@" + site_host) or e.endswith("." + site_host)]
+    emails = own or emails
     root = f"{urlparse(url).scheme}://{urlparse(url).netloc}"
     return dict(website=root, confidence=proof or "manual", emails=emails[:6],
                 phones=phones[:4], source_pages=sources)
