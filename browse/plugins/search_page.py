@@ -127,7 +127,9 @@ def _page(phrase, canton, contact, query, note, rows, total_more):
         found = f"{len(rows)}{'+' if total_more else ''}"
         out.append(f'<p class="info"><b>{found} companies</b> &nbsp; <a class="btn" href="{dl}">'
                    f'Download Excel</a> &nbsp; Searched for: <code>{_e(query)}</code> '
-                   f'<span class="muted">({_e(note)})</span></p>')
+                   f'<span class="muted">({_e(note)})</span> '
+                   f'<a href="#" onclick="var b=document.querySelector(\'input[name=q]\');'
+                   f'b.value=\'=\'+{html.escape(repr(query))};b.focus();return false;">edit these words</a></p>')
         if rows:
             heads = ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
                      "Purpose"]

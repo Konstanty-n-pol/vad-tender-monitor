@@ -22,10 +22,25 @@ MODEL = "claude-haiku-5-5"
 SCHEMA = """CREATE TABLE IF NOT EXISTS query_translations (
     phrase TEXT PRIMARY KEY, expansion TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)"""
 
+PROMPT_VERSION = "v2"  # part of the cache key: changing the prompt re-translates phrases
+
 SYSTEM = """You turn an English search phrase into substring search terms for Swiss \
 commercial-register purpose texts ("Zweck"), which are written in German, French or Italian \
-(sometimes English). Split the phrase into its concepts. For each concept give 3-10 search \
-terms covering German, French, Italian and English wording used in such texts.
+(sometimes English). A sales manager uses this to find suppliers and customers, so RECALL \
+matters more than precision: they filter the results by hand afterwards.
+
+Think about how such a company actually describes itself in its registered purpose. Purpose \
+texts are generic and rarely use buzzwords: a robotics integrator writes "Automatisierung", \
+"Sondermaschinen", "Handhabungssysteme", "Steuerungstechnik", "Anlagenbau", not \
+"Robotik-Integrator". So for each concept give 6-20 terms: the direct translations in German, \
+French, Italian and English PLUS the closely related words such companies typically use.
+
+Groups: every group must match, so keep groups few. Make a separate group only for a truly \
+separate required condition (e.g. a product AND an activity like trading: "ship spare parts \
+trading" -> [ship terms], [spare part terms]). Role and company words (integrator, supplier, \
+provider, company, specialist, manufacturer, distributor, service) are NOT a group unless the \
+role itself is the point (e.g. "distributor" when the user clearly wants traders only) - fold \
+their meaning into the main group instead. Most searches need 1 group, some 2, rarely 3.
 Rules for terms:
 - lower case, no accents (a, e, u instead of ä, é, ü), no quotes;
 - use word STEMS that also match inflections and German compounds: "schaltanlag" matches \
@@ -73,7 +88,7 @@ def translate(phrase: str, db_path=DB_PATH) -> tuple:
         return "", ""
     if phrase.startswith("="):
         return phrase[1:].strip(), "used as typed"
-    key = phrase.lower()
+    key = f"{PROMPT_VERSION}:{phrase.lower()}"
     conn = sqlite3.connect(db_path)
     try:
         conn.execute(SCHEMA)
