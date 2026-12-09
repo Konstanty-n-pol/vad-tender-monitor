@@ -195,3 +195,11 @@ Wygeneruj "hasło aplikacji" na https://myaccount.google.com/apppasswords i uży
 4. Każda firma jest sprawdzana tylko raz, więc nie płacisz drugi raz. Wszystko jest w Excelu: `Download Excel`.
 
 Z Terminala: `python company_enrich.py list`, `python company_enrich.py run`, `python company_enrich.py run --refresh` (ponownie wszystko, płatne).
+
+## AI check (sprawdzanie przez Claude Haiku)
+
+Na `/search`: przefiltruj listę, wpisz w polu **AI check**, co sprawdzić (np. `integrates industrial robots`),
+kliknij **Check visible with AI**. Haiku ocenia każdą widoczną firmę: yes / maybe / no + powód.
+25 firm na jedno zapytanie, 12 zapytań naraz, maks. 500 firm na kliknięcie.
+Odpowiedzi są zapisane (tabela `ai_checks`): to samo pytanie dla tej samej firmy nie kosztuje drugi raz.
+Potem wpisz `yes` w filtrze pod kolumną "AI check".

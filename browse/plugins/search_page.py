@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from datasette import hookimpl
 from datasette.utils.asgi import Response
 
+import ai_check
 import query_translate
 
 DB = "ch_companies"
@@ -64,6 +65,9 @@ td.p{color:#4b5565;max-width:420px}.muted{color:#8a93a3}
 th.s{cursor:pointer;user-select:none}th.s:after{content:" \\2195";color:#8a93a3;font-weight:400}
 tr.f th{background:#fff;padding:4px}tr.f input{width:100%;box-sizing:border-box;font-size:13px;padding:5px 6px;border:1px solid #c5cad3;border-radius:4px}
 #shown{font-weight:600}
+.aibar input#ask{width:420px;font-size:14px;padding:7px 9px;border:1px solid #c5cad3;border-radius:6px}
+.v{font-weight:700;padding:1px 6px;border-radius:4px}.v.yes{background:#dafbe1;color:#1a7f37}.v.maybe{background:#fff8c5;color:#9a6700}.v.no{background:#ffebe9;color:#b42318}
+td.ai{min-width:150px;font-size:12.5px}
 header a.sl{float:right;color:#fff;font-size:15px}
 input.pick{transform:scale(1.25);margin-right:6px}
 """
@@ -82,6 +86,22 @@ function apply(){
   document.getElementById('shown').textContent = n;
 }
 inputs.forEach(i => i.addEventListener('input', apply));
+// AI check: send the visible rows + the question, fill the AI column with the answers
+document.getElementById('aibtn').addEventListener('click', async () => {
+  const uids = rows.filter(r => r.style.display !== 'none').map(r => r.querySelector('td.ai').dataset.uid);
+  const q = document.getElementById('ask').value.trim(), st = document.getElementById('aistat');
+  if (!q) { alert('Type what the AI should check'); return; }
+  if (uids.length > 500 && !confirm(uids.length + ' rows visible, only the first 500 are checked. Continue?')) return;
+  st.textContent = 'checking ' + Math.min(uids.length, 500) + ' companies…';
+  const r = await fetch('/ai/check', {method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({question: q, uids: uids})});
+  const d = await r.json();
+  if (!r.ok) { st.textContent = d.error || 'failed'; return; }
+  rows.forEach(row => { const c = row.querySelector('td.ai'), v = d.results[c.dataset.uid];
+    if (v) { c.innerHTML = '<span class="v ' + v[0] + '">' + v[0] + '</span> <span class="muted"></span>';
+      c.lastChild.textContent = v[1]; row._t = Array.from(row.cells).map(x => norm(x.innerText)); } });
+  st.textContent = d.note + ' — tip: type "yes" in the filter box under "AI check"';
+});
 // tick box = add to / remove from the shortlist (saved at once)
 document.querySelectorAll('input.pick').forEach(cb => cb.addEventListener('change', async () => {
   const r = await fetch('/shortlist/toggle', {method:'POST',
@@ -116,7 +136,16 @@ def _e(x):
     return html.escape(str(x)) if x not in (None, "") else ""
 
 
-def _page(phrase, canton, contact, query, note, rows, total_more, picked=0):
+def _ai_cell(uid, v):
+    """The AI verdict cell: coloured word + short reason (empty until checked)."""
+    if not v:
+        return f"<td class='ai' data-uid='{uid}'></td>"
+    return (f"<td class='ai' data-uid='{uid}'><span class='v {v[0]}'>{v[0]}</span> "
+            f"<span class='muted'>{_e(v[1])}</span></td>")
+
+
+def _page(phrase, canton, contact, query, note, rows, total_more, picked=0, verdicts=None):
+    verdicts = verdicts or {}
     opts = "".join(f'<option value="{c}"{" selected" if c == canton else ""}>{c}</option>'
                    for c in CANTONS)
     out = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Swiss company search</title>
@@ -142,12 +171,18 @@ def _page(phrase, canton, contact, query, note, rows, total_more, picked=0):
                    f'<a href="#" onclick="var b=document.querySelector(\'input[name=q]\');'
                    f'b.value=\'=\'+{html.escape(repr(query))};b.focus();return false;">edit these words</a></p>')
         if rows:
-            heads = ["Company", "Town", "Canton", "Website", "E-mail", "Phone", "People",
+            heads = ["Company", "AI check", "Town", "Canton", "Website", "E-mail", "Phone", "People",
                      "Purpose"]
             out.append(f'<p class="info"><span id="shown">{len(rows)}</span> of {len(rows)} shown. '
                        'Tick the box next to a company to put it on your <a href="/shortlist">shortlist</a>; extra data is collected only for those. Type in the boxes under the headers to filter each column (several '
                        'words = all must appear, <code>-word</code> = without it); click a '
                        'header to sort.</p>')
+            out.append(f'<p class="info aibar"><b>AI check</b> of the rows you see now: '
+                       f'<input type="text" id="ask" value="{_e(phrase)}" '
+                       f'placeholder="what should the AI check, e.g. integrates industrial robots"> '
+                       f'<button id="aibtn" type="button">Check visible with AI</button> '
+                       f'<span id="aistat" class="muted">yes / maybe / no per company; '
+                       f'answers are saved, nothing is paid twice</span></p>')
             out.append('<table id="res"><thead><tr>'
                        + "".join(f'<th class="s">{c}</th>' for c in heads)
                        + '</tr><tr class="f">'
@@ -162,6 +197,7 @@ def _page(phrase, canton, contact, query, note, rows, total_more, picked=0):
                 out.append(
                     f"<tr><td><label title='add to shortlist'><input type='checkbox' class='pick' "
                     f"data-uid='{raw}'{' checked' if picked else ''}> </label><b>{_e(name)}</b><br><span class='muted'>{_e(uid)}</span></td>"
+                    f"{_ai_cell(raw, verdicts.get(raw))}"
                     f"<td>{_e(pc)} {_e(town)}</td><td>{_e(cant)}</td><td>{link}</td>"
                     f"<td>{_e((emails or '').replace(' | ', ', '))}</td>"
                     f"<td>{_e((phones or '').replace(' | ', ', '))}</td>"
@@ -184,8 +220,30 @@ async def search_page(datasette, request):
         return Response.html(_page("", canton, contact, "", "", [], False, picked))
     query, note, rows = await _run(datasette, phrase, canton, contact, SHOW_ROWS + 1)
     more = len(rows) > SHOW_ROWS
-    return Response.html(_page(phrase, canton, contact, query, note, rows[:SHOW_ROWS], more,
-                               picked))
+    rows = rows[:SHOW_ROWS]
+    uids = [r[1].replace("-", "").replace(".", "") for r in rows]
+    verdicts = await asyncio.to_thread(_cached, phrase, uids)
+    return Response.html(_page(phrase, canton, contact, query, note, rows, more, picked,
+                               verdicts))
+
+
+def _cached(phrase, uids):
+    conn = ai_check.connect()
+    try:
+        return ai_check.cached(conn, phrase, uids)
+    finally:
+        conn.close()
+
+
+async def ai_check_route(datasette, request):
+    import json
+    try:
+        body = json.loads((await request.post_body()) or b"{}")
+    except ValueError:
+        return Response.json({"error": "bad request"}, status=400)
+    results, note = await asyncio.to_thread(ai_check.check, body.get("question") or "",
+                                            body.get("uids") or [])
+    return Response.json({"results": results, "note": note})
 
 
 async def search_xlsx(datasette, request):
@@ -220,4 +278,10 @@ async def search_xlsx(datasette, request):
 
 @hookimpl
 def register_routes():
-    return [(r"^/search$", search_page), (r"^/search\.xlsx$", search_xlsx)]
+    return [(r"^/search$", search_page), (r"^/search\.xlsx$", search_xlsx),
+            (r"^/ai/check$", ai_check_route)]
+
+
+@hookimpl
+def skip_csrf(scope):
+    return scope.get("path", "") == "/ai/check"   # local app, the page's own button
