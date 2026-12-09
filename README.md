@@ -77,6 +77,21 @@ Ograniczenia:
 - Firmy, które nie miały żadnej zmiany osób od grudnia 2018, nie będą miały w bazie nikogo.
 - Tempo to ok. 26 publikacji na sekundę. Tydzień to ok. 10 tys. publikacji, czyli ok. 7 minut.
 
+## Kontakty firm CH (strony www, Impressum)
+
+`company_contacts.py` dla każdej firmy zgaduje domenę z nazwy (np. `beltech.ch`) i sprawdza,
+czy strona naprawdę należy do tej firmy. Strona musi zawierać numer UID firmy albo nazwę razem
+z adresem. Ze strony głównej i z Impressum/Kontakt odczytuje e-maile i telefony (bez faksów) i
+zapisuje je w tabeli `company_contacts`. Nie wymaga żadnego klucza.
+
+```bash
+.venv/bin/python company_contacts.py search schaltanlag --canton AG
+.venv/bin/python company_contacts.py company CHE-100.839.121 --website https://www.beltech.ch
+.venv/bin/python company_contacts.py export schaltanlag --canton AG --csv kontakty.csv
+```
+
+Plik z `export` zawiera firmę, stronę, e-maile, telefony i osoby z SHAB w jednym pliku CSV.
+
 ## Uruchomienie lokalne
 
 ```bash
