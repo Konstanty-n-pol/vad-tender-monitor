@@ -23,13 +23,14 @@ CANTONS = ["AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU
 
 SQL = """
 with hits as (
-  select c.uid, c.name, c.legal_form, c.street, c.postal_code, c.locality, c.canton, c.purpose
+  select c.uid, c.name, c.legal_form, c.street, c.postal_code, c.locality, c.canton, c.purpose,
+         relevance(c.search_text, c.name, :core) as rel
   from companies c left join company_contacts k on k.uid = c.uid
   where c.in_liquidation = 0 and c.removed_on is null
     and (:canton = '' or c.canton = :canton)
     and (:contact = '' or k.website is not null)
     and matches(c.search_text, :q)
-  order by (k.website is null), c.canton, c.name
+  order by rel desc, (k.website is null), c.canton, c.name
   limit :lim
 ),
 people as (
@@ -40,9 +41,9 @@ people as (
 select h.name, 'CHE-' || substr(h.uid,4,3) || '.' || substr(h.uid,7,3) || '.' || substr(h.uid,10,3) as uid,
        h.legal_form, h.street, h.postal_code, h.locality, h.canton,
        k.website, k.emails, k.phones, pp.people, h.purpose,
-       exists(select 1 from shortlist s where s.uid = h.uid) as picked
+       exists(select 1 from shortlist s where s.uid = h.uid) as picked, h.rel
 from hits h left join company_contacts k on k.uid = h.uid left join people pp on pp.uid = h.uid
-order by (k.website is null), h.canton, h.name
+order by h.rel desc, (k.website is null), h.canton, h.name
 """
 COLUMNS = ["Company", "UID", "Legal form", "Street", "Postal code", "Town", "Canton",
            "Website", "E-mails", "Phones", "People (board, management)", "Purpose"]
@@ -65,6 +66,7 @@ td.p{color:#4b5565;max-width:420px}.muted{color:#8a93a3}
 th.s{cursor:pointer;user-select:none}th.s:after{content:" \\2195";color:#8a93a3;font-weight:400}
 tr.f th{background:#fff;padding:4px}tr.f input{width:100%;box-sizing:border-box;font-size:13px;padding:5px 6px;border:1px solid #c5cad3;border-radius:4px}
 #shown{font-weight:600}
+.rel{font-size:11px;padding:0 5px;border-radius:4px;background:#eef1f5;color:#8a93a3}.rel.hi{background:#ddf4ff;color:#0969da}
 .aibar input#ask{width:420px;font-size:14px;padding:7px 9px;border:1px solid #c5cad3;border-radius:6px}
 .v{font-weight:700;padding:1px 6px;border-radius:4px}.v.yes{background:#dafbe1;color:#1a7f37}.v.maybe{background:#fff8c5;color:#9a6700}.v.no{background:#ffebe9;color:#b42318}
 td.ai{min-width:150px;font-size:12.5px}
@@ -125,15 +127,22 @@ def _params(request):
 
 
 async def _run(datasette, phrase, canton, contact, limit):
-    query, note = await asyncio.to_thread(query_translate.translate, phrase)
+    query, core, note = await asyncio.to_thread(query_translate.translate_full, phrase)
     db = datasette.get_database(DB)
-    res = await db.execute(SQL, {"q": query, "canton": canton, "contact": contact, "lim": limit},
-                           custom_time_limit=60000)
-    return query, note, [list(r) for r in res.rows]
+    res = await db.execute(SQL, {"q": query, "core": core, "canton": canton,
+                                 "contact": contact, "lim": limit}, custom_time_limit=60000)
+    return query, core, note, [list(r) for r in res.rows]
 
 
 def _e(x):
     return html.escape(str(x)) if x not in (None, "") else ""
+
+
+def _rel(rel, core):
+    """Small label: was the company found by a core word or only by a related word?"""
+    if not core:
+        return ""
+    return " <span class='rel hi'>core</span>" if rel else " <span class='rel'>related</span>"
 
 
 def _ai_cell(uid, v):
@@ -144,7 +153,8 @@ def _ai_cell(uid, v):
             f"<span class='muted'>{_e(v[1])}</span></td>")
 
 
-def _page(phrase, canton, contact, query, note, rows, total_more, picked=0, verdicts=None):
+def _page(phrase, canton, contact, query, note, rows, total_more, picked=0, verdicts=None,
+          core=""):
     verdicts = verdicts or {}
     opts = "".join(f'<option value="{c}"{" selected" if c == canton else ""}>{c}</option>'
                    for c in CANTONS)
@@ -167,6 +177,7 @@ def _page(phrase, canton, contact, query, note, rows, total_more, picked=0, verd
         found = f"{len(rows)}{'+' if total_more else ''}"
         out.append(f'<p class="info"><b>{found} companies</b> &nbsp; <a class="btn" href="{dl}">'
                    f'Download Excel</a> &nbsp; Searched for: <code>{_e(query)}</code> '
+                   + (f'Ranked first (core): <code>{_e(core)}</code> ' if core else '') +
                    f'<span class="muted">({_e(note)})</span> '
                    f'<a href="#" onclick="var b=document.querySelector(\'input[name=q]\');'
                    f'b.value=\'=\'+{html.escape(repr(query))};b.focus();return false;">edit these words</a></p>')
@@ -190,13 +201,14 @@ def _page(phrase, canton, contact, query, note, rows, total_more, picked=0, verd
                                  for c in heads)
                        + "</tr></thead><tbody>")
             for r in rows:
-                (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose, picked) = r
+                (name, uid, _lf, _st, pc, town, cant, web, emails, phones, people, purpose, picked,
+                 rel) = r
                 raw = uid.replace('-', '').replace('.', '')
                 link = f'<a href="{_e(web)}" target="_blank">{_e(re.sub(r"^https?://(www\\.)?", "", web))}</a>' if web else '<span class="muted">-</span>'
                 short = (purpose or "")[:260] + ("…" if purpose and len(purpose) > 260 else "")
                 out.append(
                     f"<tr><td><label title='add to shortlist'><input type='checkbox' class='pick' "
-                    f"data-uid='{raw}'{' checked' if picked else ''}> </label><b>{_e(name)}</b><br><span class='muted'>{_e(uid)}</span></td>"
+                    f"data-uid='{raw}'{' checked' if picked else ''}> </label><b>{_e(name)}</b>{_rel(rel, core)}<br><span class='muted'>{_e(uid)}</span></td>"
                     f"{_ai_cell(raw, verdicts.get(raw))}"
                     f"<td>{_e(pc)} {_e(town)}</td><td>{_e(cant)}</td><td>{link}</td>"
                     f"<td>{_e((emails or '').replace(' | ', ', '))}</td>"
@@ -218,13 +230,13 @@ async def search_page(datasette, request):
         "select count(*) from shortlist")).first()[0]
     if not phrase:
         return Response.html(_page("", canton, contact, "", "", [], False, picked))
-    query, note, rows = await _run(datasette, phrase, canton, contact, SHOW_ROWS + 1)
+    query, core, note, rows = await _run(datasette, phrase, canton, contact, SHOW_ROWS + 1)
     more = len(rows) > SHOW_ROWS
     rows = rows[:SHOW_ROWS]
     uids = [r[1].replace("-", "").replace(".", "") for r in rows]
     verdicts = await asyncio.to_thread(_cached, phrase, uids)
     return Response.html(_page(phrase, canton, contact, query, note, rows, more, picked,
-                               verdicts))
+                               verdicts, core))
 
 
 def _cached(phrase, uids):
@@ -250,7 +262,7 @@ async def search_xlsx(datasette, request):
     from openpyxl import Workbook
     from openpyxl.styles import Font
     phrase, canton, contact = _params(request)
-    query, note, rows = await _run(datasette, phrase, canton, contact, MAX_ROWS)
+    query, core, note, rows = await _run(datasette, phrase, canton, contact, MAX_ROWS)
     wb = Workbook()
     ws = wb.active
     ws.title = "Companies"

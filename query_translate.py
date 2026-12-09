@@ -22,7 +22,7 @@ MODEL = "claude-haiku-5-5"
 SCHEMA = """CREATE TABLE IF NOT EXISTS query_translations (
     phrase TEXT PRIMARY KEY, expansion TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)"""
 
-PROMPT_VERSION = "v2"  # part of the cache key: changing the prompt re-translates phrases
+PROMPT_VERSION = "v3"  # part of the cache key: changing the prompt re-translates phrases
 
 SYSTEM = """You turn an English search phrase into substring search terms for Swiss \
 commercial-register purpose texts ("Zweck"), which are written in German, French or Italian \
@@ -50,6 +50,7 @@ Rules for terms:
 produkt, waren, commerce, vente, vendita are fine ONLY if the concept itself is trade/sale);
 - spaces inside a term are allowed for fixed expressions ("pieces de rechange").
 Concepts that are only filler ("companies", "firms", "in Switzerland") get no group.
+Also give "core": 2-8 stems that ONLY a company truly doing this would write (for robotics: robot, cobot, roboter; for switchgear: schaltanlag, appareillage). Not the broad related words. They are used to rank the results: core hits first, related-only hits after.
 Optionally list exclude terms only when the user asks to exclude something ("not", "without")."""
 
 OUT_SCHEMA = {
@@ -57,8 +58,9 @@ OUT_SCHEMA = {
     "properties": {
         "groups": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
         "exclude": {"type": "array", "items": {"type": "string"}},
+        "core": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["groups", "exclude"],
+    "required": ["groups", "exclude", "core"],
     "additionalProperties": False,
 }
 
@@ -83,11 +85,20 @@ def to_query(groups: list, exclude: list) -> str:
 
 def translate(phrase: str, db_path=DB_PATH) -> tuple:
     """(query, note). note says how the phrase was handled."""
+    query, _core, note = translate_full(phrase, db_path)
+    return query, note
+
+
+CORE_SEP = "\n#core:"   # the cache stores "query" + CORE_SEP + "core1|core2"
+
+
+def translate_full(phrase: str, db_path=DB_PATH) -> tuple:
+    """(query, core, note). core = the most specific terms, used to rank results."""
     phrase = " ".join((phrase or "").split())
     if not phrase:
-        return "", ""
+        return "", "", ""
     if phrase.startswith("="):
-        return phrase[1:].strip(), "used as typed"
+        return phrase[1:].strip(), "", "used as typed"
     key = f"{PROMPT_VERSION}:{phrase.lower()}"
     conn = sqlite3.connect(db_path)
     try:
@@ -95,9 +106,10 @@ def translate(phrase: str, db_path=DB_PATH) -> tuple:
         row = conn.execute("SELECT expansion FROM query_translations WHERE phrase = ?",
                            (key,)).fetchone()
         if row:
-            return row[0], "translated (cached)"
+            query, _, core = row[0].partition(CORE_SEP)
+            return query, core, "translated (cached)"
         if not os.environ.get("ANTHROPIC_API_KEY"):
-            return phrase, "not translated: ANTHROPIC_API_KEY missing in .env"
+            return phrase, "", "not translated: ANTHROPIC_API_KEY missing in .env"
         import anthropic
         client = anthropic.Anthropic()
         resp = client.messages.create(
@@ -107,12 +119,14 @@ def translate(phrase: str, db_path=DB_PATH) -> tuple:
         )
         data = json.loads(next(b.text for b in resp.content if b.type == "text"))
         query = to_query(data["groups"], data["exclude"]) or phrase
+        core = "|".join(t for t in dict.fromkeys(_clean(x) for x in data.get("core", []))
+                        if len(t) >= 3)
         conn.execute("INSERT OR REPLACE INTO query_translations (phrase, expansion) VALUES (?, ?)",
-                     (key, query))
+                     (key, query + CORE_SEP + core))
         conn.commit()
-        return query, "translated"
+        return query, core, "translated"
     except Exception as e:  # never break the search page because of the translation
-        return phrase, f"not translated ({type(e).__name__}: {e})"
+        return phrase, "", f"not translated ({type(e).__name__}: {e})"
     finally:
         conn.close()
 
