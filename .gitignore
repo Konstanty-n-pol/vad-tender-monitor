@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 data/ch_companies.sqlite3*
 raporty/
+data/*.log
