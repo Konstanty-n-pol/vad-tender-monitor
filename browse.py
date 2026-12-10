@@ -15,6 +15,7 @@ from pathlib import Path
 import company_contacts
 import company_enrich
 import company_people
+import company_research
 from company_register import DB_PATH
 
 HERE = Path(__file__).parent
@@ -50,6 +51,7 @@ def main():
 
     company_contacts.connect().close()           # make sure all tables exist
     company_enrich.connect().close()             # shortlist, news, profiles
+    company_research.connect().close()           # deep research reports
     conn = company_people.connect()
     conn.executescript(VIEWS)
     conn.commit()
