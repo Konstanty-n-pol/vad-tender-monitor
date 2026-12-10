@@ -196,6 +196,20 @@ Wygeneruj "hasło aplikacji" na https://myaccount.google.com/apppasswords i uży
 
 Z Terminala: `python company_enrich.py list`, `python company_enrich.py run`, `python company_enrich.py run --refresh` (ponownie wszystko, płatne).
 
+### Deep research (głębszy raport o wybranej firmie)
+
+Na karcie firmy w **Shortlist** kliknij **Deep research**. Skrypt `company_research.py` zbiera:
+
+- historię z rejestru: wpis w rejestrze, obecny zarząd i wszystkie publikacje SHAB (zmiany kapitału, zarządu, adresu, fuzje) – za darmo, z lokalnej bazy,
+- stronę firmy: strona główna i do 6 podstron (o nas, produkty, referencje, newsy) – za darmo,
+- 4 wyszukiwania Tavily z pełnym tekstem stron: newsy, projekty i przetargi, właściciele i finanse, oferty pracy,
+
+a potem Claude Sonnet pisze raport w stałych sekcjach (podsumowanie, czym się zajmują, klienci i referencje, właściciele i zarząd, historia z rejestru, ostatnie wydarzenia, sygnały sprzedażowe, ryzyka, otwarte pytania). Każde stwierdzenie ma odnośnik do źródła [S1], [S2] …, a lista źródeł z linkami jest na końcu. Koszt to szacunkowo 0,10–0,20 USD na firmę.
+
+Raport zapisuje się w bazie (tabela `company_research`) i jako plik Markdown w `data/research/` (tylko lokalnie, nie trafia na GitHub). Otwierasz go przyciskiem **Open research report** albo pod `/shortlist/research/CHE…`; jest też przycisk pobrania pliku .md i kolumna w Excelu. Raport powstaje ponownie tylko po kliknięciu **redo**.
+
+Z Terminala: `python company_research.py run CHE-294.833.942` (`--lang Polish` daje raport po polsku, `--refresh` robi go od nowa), `python company_research.py list`, `python company_research.py show CHE-294.833.942`.
+
 ## AI check (sprawdzanie przez Claude Haiku)
 
 Na `/search`: przefiltruj listę, wpisz w polu **AI check**, co sprawdzić (np. `integrates industrial robots`),
