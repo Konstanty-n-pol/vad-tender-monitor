@@ -9,7 +9,7 @@ What it does:
   5. Saves it in raporty/YYYY-MM-DD.md (and e-mails it if DIGEST_MAIL_TO is set).
 
 Settings in .env (never in the chat, never on GitHub):
-    NEWSLETTER_IMAP_USER=techtorinio@gmail.com
+    NEWSLETTER_IMAP_USER=twoja.skrzynka@gmail.com
     NEWSLETTER_IMAP_PASSWORD=xxxx xxxx xxxx xxxx    # Google "app password"
     DIGEST_MAIL_TO=                                 # optional: CEO address
     ANTHROPIC_API_KEY=...                           # already there
@@ -36,9 +36,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
-
 HERE = Path(__file__).parent
+load_dotenv(HERE / ".env")   # .env next to this file, also when run from launchd
 OUT_DIR = HERE / "raporty"
 IMAP_HOST = "imap.gmail.com"
 MODEL = "claude-sonnet-5-5"   # good writing for the CEO; one call per week = small cost
