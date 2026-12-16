@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .env
 .venv/
+data/ch_companies.sqlite3*
+raporty/
